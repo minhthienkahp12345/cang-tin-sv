@@ -1,0 +1,44 @@
+@startuml
+title Biểu đồ Tiến độ Dự án Quản lý Căng tin (Rút ngắn 2 Tuần)
+allowmixing
+
+' Định nghĩa giao diện danh sách công việc dạng cây phân rã theo tiến độ 2 tuần
+package "1. Khảo sát & Lập kế hoạch" #LightYellow {
+  class "WBS 1.0 Khảo sát & BRD\n(23/10 -> 25/10)" as wbs1 #LightGoldenRodYellow
+  class "WBS 2.0 Kế hoạch & Rủi ro\n(25/10 -> 26/10)" as wbs2 #LightGoldenRodYellow
+}
+
+package "2. Phân tích & Thiết kế Hệ thống" #LightCyan {
+  class "WBS 3.1 Tài liệu SRS\n(26/10 -> 28/10)" as wbs31 #LightBlue
+  class "WBS 3.2 Biểu đồ UML\n(26/10 -> 28/10)" as wbs32 #LightBlue
+  class "WBS 3.3 Thiết kế CSDL\n(27/10 -> 29/10)" as wbs33 #LightBlue
+  class "WBS 3.4 Prototype UI (Figma)\n(27/10 -> 29/10)" as wbs34 #LightBlue
+}
+
+package "3. Cài đặt & Lập trình Core POS" #Lavender {
+  class "WBS 4.1 Setup Git & CI Pipeline\n(29/10 -> 30/10)" as wbs41 #Thistle
+  class "WBS 4.2 Lập trình Thực đơn & User\n(30/10 -> 01/11)" as wbs42 #Thistle
+  class "WBS 4.3 Lập trình Bán hàng POS\n(31/10 -> 02/11)" as wbs43 #Thistle
+  class "WBS 4.4 Lập trình Báo cáo\n(02/11 -> 03/11)" as wbs44 #Thistle
+}
+
+package "4. Kiểm thử & Bàn giao" #MistyRose {
+  class "WBS 5.0 Kiểm thử & Sửa lỗi (QA/QC)\n(03/11 -> 05/11)" as wbs5 #LightPink
+  class "WBS 6.1 Tổng hợp Báo cáo BTL\n(05/11 -> 06/11)" as wbs6 #LightPink
+}
+
+' Thể hiện trình tự triển khai theo mũi tên tiến độ cuốn chiếu và song song
+wbs1 --> wbs2
+wbs2 --> wbs31
+wbs2 --> wbs32
+wbs31 --> wbs33
+wbs32 --> wbs34
+wbs33 --> wbs41
+wbs34 --> wbs41
+wbs41 --> wbs42
+wbs42 --> wbs43
+wbs43 --> wbs44
+wbs44 --> wbs5
+wbs5 --> wbs6
+
+@enduml

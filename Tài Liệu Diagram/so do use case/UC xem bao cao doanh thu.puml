@@ -1,0 +1,20 @@
+@startuml
+left to right direction
+
+actor "Quản lý" as Manager
+
+rectangle "Hệ thống quản lý căng tin" {
+
+    usecase "Xem báo cáo doanh thu" as UC6
+    usecase "Thống kê doanh thu" as UC61
+    usecase "Lọc theo thời gian" as UC62
+    usecase "Hiển thị báo cáo" as UC63
+
+    UC6 .> UC61 : <<include>>
+    UC6 .> UC62 : <<include>>
+    UC6 .> UC63 : <<include>>
+}
+
+Manager -- UC6
+
+@enduml
