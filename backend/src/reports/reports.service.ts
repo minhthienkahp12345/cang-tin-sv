@@ -1,10 +1,15 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
+import ExcelJS from 'exceljs';
 import { DataSource } from 'typeorm';
-import { Order, OrderStatus } from '../entities/order.entity';
-import { PaymentMethod } from '../entities/order.entity';
+import {
+  Order,
+  OrderStatus,
+  OrderType,
+  PaymentMethod,
+} from '../entities/order.entity';
 import { OrderItem } from '../entities/order-item.entity';
-import { ReportPeriod } from './dto/report-period.dto';
+import { ReportPaymentFilter, ReportPeriod } from './dto/report-period.dto';
 
 @Injectable()
 export class ReportsService {
@@ -15,11 +20,12 @@ export class ReportsService {
     date?: string,
     startDate?: string,
     endDate?: string,
+    paymentMethod: ReportPaymentFilter = ReportPaymentFilter.ALL,
   ) {
     const { start, end } = this.periodRange(period, date, startDate, endDate);
     const orderRepository = this.dataSource.getRepository(Order);
 
-    const summary = await orderRepository
+    const summaryQuery = orderRepository
       .createQueryBuilder('purchaseOrder')
       .select('COALESCE(SUM(purchaseOrder.total_amount), 0)', 'totalRevenue')
       .addSelect('COUNT(purchaseOrder.id)', 'completedOrders')
@@ -31,21 +37,28 @@ export class ReportsService {
         'COALESCE(SUM(CASE WHEN purchaseOrder.payment_method = :transfer THEN purchaseOrder.total_amount ELSE 0 END), 0)',
         'transferRevenue',
       )
-      .where('purchaseOrder.status = :status', { status: OrderStatus.COMPLETED })
+      .where('purchaseOrder.status = :status', {
+        status: OrderStatus.COMPLETED,
+      })
       .setParameters({
         cash: PaymentMethod.CASH,
         transfer: PaymentMethod.TRANSFER,
       })
       .andWhere('purchaseOrder.created_at >= :start', { start })
-      .andWhere('purchaseOrder.created_at < :end', { end })
-      .getRawOne<{
-        totalRevenue: string;
-        completedOrders: string;
-        cashRevenue: string;
-        transferRevenue: string;
-      }>();
+      .andWhere('purchaseOrder.created_at < :end', { end });
+    if (paymentMethod !== ReportPaymentFilter.ALL) {
+      summaryQuery.andWhere('purchaseOrder.payment_method = :paymentMethod', {
+        paymentMethod,
+      });
+    }
+    const summary = await summaryQuery.getRawOne<{
+      totalRevenue: string;
+      completedOrders: string;
+      cashRevenue: string;
+      transferRevenue: string;
+    }>();
 
-    const categoryRows = await this.dataSource
+    const categoryQuery = this.dataSource
       .getRepository(OrderItem)
       .createQueryBuilder('orderItem')
       .innerJoin('orderItem.order', 'purchaseOrder')
@@ -53,10 +66,21 @@ export class ReportsService {
       .innerJoin('product.category', 'category')
       .select('category.id', 'categoryId')
       .addSelect('category.name', 'categoryName')
-      .addSelect('COALESCE(SUM(orderItem.quantity * orderItem.price), 0)', 'revenue')
-      .where('purchaseOrder.status = :status', { status: OrderStatus.COMPLETED })
+      .addSelect(
+        'COALESCE(SUM(orderItem.quantity * orderItem.price), 0)',
+        'revenue',
+      )
+      .where('purchaseOrder.status = :status', {
+        status: OrderStatus.COMPLETED,
+      })
       .andWhere('purchaseOrder.created_at >= :start', { start })
-      .andWhere('purchaseOrder.created_at < :end', { end })
+      .andWhere('purchaseOrder.created_at < :end', { end });
+    if (paymentMethod !== ReportPaymentFilter.ALL) {
+      categoryQuery.andWhere('purchaseOrder.payment_method = :paymentMethod', {
+        paymentMethod,
+      });
+    }
+    const categoryRows = await categoryQuery
       .groupBy('category.id')
       .addGroupBy('category.name')
       .orderBy('revenue', 'DESC')
@@ -66,7 +90,7 @@ export class ReportsService {
         revenue: string;
       }>();
 
-    const topProductRows = await this.dataSource
+    const topProductQuery = this.dataSource
       .getRepository(OrderItem)
       .createQueryBuilder('orderItem')
       .innerJoin('orderItem.order', 'purchaseOrder')
@@ -74,10 +98,24 @@ export class ReportsService {
       .select('product.id', 'productId')
       .addSelect('product.name', 'productName')
       .addSelect('SUM(orderItem.quantity)', 'quantitySold')
-      .addSelect('COALESCE(SUM(orderItem.quantity * orderItem.price), 0)', 'revenue')
-      .where('purchaseOrder.status = :status', { status: OrderStatus.COMPLETED })
+      .addSelect(
+        'COALESCE(SUM(orderItem.quantity * orderItem.price), 0)',
+        'revenue',
+      )
+      .where('purchaseOrder.status = :status', {
+        status: OrderStatus.COMPLETED,
+      })
       .andWhere('purchaseOrder.created_at >= :start', { start })
-      .andWhere('purchaseOrder.created_at < :end', { end })
+      .andWhere('purchaseOrder.created_at < :end', { end });
+    if (paymentMethod !== ReportPaymentFilter.ALL) {
+      topProductQuery.andWhere(
+        'purchaseOrder.payment_method = :paymentMethod',
+        {
+          paymentMethod,
+        },
+      );
+    }
+    const topProductRows = await topProductQuery
       .groupBy('product.id')
       .addGroupBy('product.name')
       .orderBy('quantitySold', 'DESC')
@@ -90,7 +128,7 @@ export class ReportsService {
         revenue: string;
       }>();
 
-    const latestOrders = await orderRepository
+    const latestOrdersQuery = orderRepository
       .createQueryBuilder('purchaseOrder')
       .select([
         'purchaseOrder.id',
@@ -99,9 +137,18 @@ export class ReportsService {
         'purchaseOrder.paymentMethod',
         'purchaseOrder.createdAt',
       ])
-      .where('purchaseOrder.status = :status', { status: OrderStatus.COMPLETED })
+      .where('purchaseOrder.status = :status', {
+        status: OrderStatus.COMPLETED,
+      })
       .andWhere('purchaseOrder.created_at >= :start', { start })
-      .andWhere('purchaseOrder.created_at < :end', { end })
+      .andWhere('purchaseOrder.created_at < :end', { end });
+    if (paymentMethod !== ReportPaymentFilter.ALL) {
+      latestOrdersQuery.andWhere(
+        'purchaseOrder.payment_method = :paymentMethod',
+        { paymentMethod },
+      );
+    }
+    const latestOrders = await latestOrdersQuery
       .orderBy('purchaseOrder.created_at', 'DESC')
       .limit(10)
       .getMany();
@@ -136,6 +183,74 @@ export class ReportsService {
     };
   }
 
+  async exportOrders(
+    period: ReportPeriod,
+    date: string | undefined,
+    startDate: string | undefined,
+    endDate: string | undefined,
+    paymentMethod: ReportPaymentFilter,
+  ): Promise<Buffer> {
+    const { start, end } = this.periodRange(period, date, startDate, endDate);
+    const ordersQuery = this.dataSource
+      .getRepository(Order)
+      .createQueryBuilder('purchaseOrder')
+      .leftJoinAndSelect('purchaseOrder.cashier', 'cashier')
+      .where('purchaseOrder.status = :status', {
+        status: OrderStatus.COMPLETED,
+      })
+      .andWhere('purchaseOrder.created_at >= :start', { start })
+      .andWhere('purchaseOrder.created_at < :end', { end });
+    if (paymentMethod !== ReportPaymentFilter.ALL) {
+      ordersQuery.andWhere('purchaseOrder.payment_method = :paymentMethod', {
+        paymentMethod,
+      });
+    }
+    const orders = await ordersQuery
+      .orderBy('purchaseOrder.created_at', 'DESC')
+      .getMany();
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'Canteen POS';
+    const worksheet = workbook.addWorksheet('Danh sách đơn hàng');
+    worksheet.columns = [
+      { header: 'Mã đơn', key: 'orderNumber', width: 14 },
+      { header: 'Ngày / giờ', key: 'createdAt', width: 22 },
+      { header: 'Thu ngân', key: 'cashier', width: 26 },
+      { header: 'Loại đơn', key: 'orderType', width: 18 },
+      { header: 'Thanh toán', key: 'paymentMethod', width: 18 },
+      { header: 'Tổng tiền', key: 'totalAmount', width: 18 },
+      { header: 'Trạng thái', key: 'status', width: 16 },
+    ];
+    worksheet.addRows(
+      orders.map((order) => ({
+        orderNumber: `#${order.orderNumber}`,
+        createdAt: order.createdAt,
+        cashier: order.cashier?.fullName ?? '',
+        orderType:
+          order.orderType === OrderType.EAT_IN ? 'Ăn tại chỗ' : 'Mang đi',
+        paymentMethod:
+          order.paymentMethod === PaymentMethod.CASH
+            ? 'Tiền mặt'
+            : 'Chuyển khoản',
+        totalAmount: Number(order.totalAmount),
+        status: 'Hoàn thành',
+      })),
+    );
+    worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    worksheet.getRow(1).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFF97316' },
+    };
+    worksheet.autoFilter = {
+      from: 'A1',
+      to: `G${Math.max(1, worksheet.rowCount)}`,
+    };
+    worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+
   private periodRange(
     period: ReportPeriod,
     date?: string,
@@ -143,9 +258,7 @@ export class ReportsService {
     endDate?: string,
   ) {
     if (Boolean(startDate) !== Boolean(endDate)) {
-      throw new BadRequestException(
-        'Cần chọn đầy đủ từ ngày và đến ngày',
-      );
+      throw new BadRequestException('Cần chọn đầy đủ từ ngày và đến ngày');
     }
 
     if (startDate && endDate) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../services/api'
+import { api, getApiErrorMessage } from '../services/api'
 
 type Dashboard = {
   summary: {
@@ -28,6 +28,7 @@ const paymentLabel = (method: Dashboard['latestOrders'][number]['paymentMethod']
   method === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản'
 
 type Period = 'day' | 'week' | 'month'
+type PaymentFilter = 'ALL' | 'CASH' | 'TRANSFER'
 
 const formatDate = (date: Date) => {
   const year = date.getFullYear()
@@ -57,6 +58,9 @@ export default function AdminDashboardPage() {
   const initialRange = quickRange('day')
   const [startDate, setStartDate] = useState(initialRange.start)
   const [endDate, setEndDate] = useState(initialRange.end)
+  const [paymentMethod, setPaymentMethod] = useState<PaymentFilter>('ALL')
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [exportingPayment, setExportingPayment] = useState<PaymentFilter | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -68,16 +72,17 @@ export default function AdminDashboardPage() {
           period,
           start_date: startDate,
           end_date: endDate,
+          payment_method: paymentMethod,
         },
       })
       setDashboard(response.data)
       setError('')
-    } catch {
-      setError('Không thể tải báo cáo. Hãy đăng nhập bằng tài khoản Admin.')
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, 'Không thể tải báo cáo. Hãy đăng nhập bằng tài khoản Admin.'))
     } finally {
       setLoading(false)
     }
-  }, [period, startDate, endDate])
+  }, [period, startDate, endDate, paymentMethod])
 
   const changePeriod = (nextPeriod: Period) => {
     const range = quickRange(nextPeriod)
@@ -93,17 +98,53 @@ export default function AdminDashboardPage() {
     return () => window.clearTimeout(timer)
   }, [loadDashboard])
 
+  const exportOrders = async (filter: PaymentFilter) => {
+    try {
+      setExportingPayment(filter)
+      setExportMenuOpen(false)
+      setError('')
+      const response = await api.get<Blob>('/reports/orders/export', {
+        params: {
+          period,
+          start_date: startDate,
+          end_date: endDate,
+          payment_method: filter,
+        },
+        responseType: 'blob',
+      })
+      const url = URL.createObjectURL(response.data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `don-hang-${filter.toLowerCase()}-${startDate}-${endDate}.xlsx`
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, 'Không thể xuất danh sách đơn hàng.'))
+    } finally {
+      setExportingPayment(null)
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-5 text-slate-900 sm:p-8">
       <div className="mx-auto max-w-7xl">
         <div className="mb-6 flex items-end justify-between gap-4">
           <div><p className="text-sm font-bold text-orange-500">Quản trị viên</p><h1 className="text-3xl font-black">Báo cáo doanh thu</h1><p className="mt-1 text-sm text-slate-500">Chỉ tính các đơn hàng đã hoàn thành.</p></div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <select value={period} onChange={(event) => changePeriod(event.target.value as Period)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold outline-none focus:border-orange-400">
               <option value="day">Theo ngày</option>
               <option value="week">Theo tuần</option>
               <option value="month">Theo tháng</option>
             </select>
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold">Thanh toán
+              <select aria-label="Lọc phương thức thanh toán" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as PaymentFilter)} className="bg-transparent font-normal outline-none">
+                <option value="ALL">Tất cả</option>
+                <option value="CASH">Tiền mặt</option>
+                <option value="TRANSFER">Chuyển khoản</option>
+              </select>
+            </label>
             <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold">Từ <input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="font-normal outline-none" /></label>
             <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold">Đến <input type="date" min={startDate} value={endDate} onChange={(event) => setEndDate(event.target.value)} className="font-normal outline-none" /></label>
             <button onClick={() => void loadDashboard()} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold hover:border-orange-300">Làm mới</button>
@@ -129,7 +170,19 @@ export default function AdminDashboardPage() {
             </div>
           </section>
           <section className="mt-6 overflow-hidden rounded-2xl bg-white shadow-sm">
-            <div className="border-b px-5 py-4"><h2 className="font-black">10 đơn hàng hoàn thành gần nhất</h2></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
+              <div><h2 className="font-black">10 đơn hàng hoàn thành gần nhất</h2><p className="mt-1 text-xs text-slate-500">Xuất Excel sẽ tải toàn bộ đơn trong khoảng ngày đã chọn.</p></div>
+              <div className="relative">
+                <button onClick={() => setExportMenuOpen((open) => !open)} disabled={exportingPayment !== null} className="rounded-xl bg-orange-500 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{exportingPayment ? 'Đang xuất...' : 'Xuất danh sách đơn'}</button>
+                {exportMenuOpen && <div className="absolute right-0 z-10 mt-2 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+                  {([
+                    ['CASH', 'Đơn tiền mặt'],
+                    ['TRANSFER', 'Đơn chuyển khoản'],
+                    ['ALL', 'Tất cả đơn hàng'],
+                  ] as const).map(([filter, label]) => <button key={filter} onClick={() => void exportOrders(filter)} className="block w-full px-4 py-3 text-left text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-600">{label}</button>)}
+                </div>}
+              </div>
+            </div>
             {dashboard.latestOrders.length === 0 ? <p className="p-8 text-center text-sm text-slate-400">Chưa có giao dịch hoàn thành trong kỳ.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-400"><tr><th className="px-5 py-3">STT</th><th className="px-5 py-3">Ngày / giờ</th><th className="px-5 py-3">Tổng tiền</th><th className="px-5 py-3">PTTT</th></tr></thead><tbody className="divide-y divide-slate-100">{dashboard.latestOrders.map((order) => <tr key={order.id}><td className="px-5 py-4 font-black text-orange-500">#{order.orderNumber}</td><td className="px-5 py-4 text-slate-500">{new Date(order.createdAt).toLocaleString('vi-VN')}</td><td className="px-5 py-4 font-bold">{money(order.totalAmount)}</td><td className="px-5 py-4">{paymentLabel(order.paymentMethod)}</td></tr>)}</tbody></table></div>}
           </section>
         </>}

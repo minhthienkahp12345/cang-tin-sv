@@ -19,6 +19,7 @@ import {
 import { OrderHistoryQueryDto } from './dto/order-history-query.dto';
 import { ReportPeriod } from '../reports/dto/report-period.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
+import { InventoryService } from '../inventory/inventory.service';
 
 export type OrderTotalItem = {
   price: string | number;
@@ -39,11 +40,29 @@ export function calculateChange(totalAmount: number, customerPayment: number): n
 
 @Injectable()
 export class OrdersService {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly inventoryService: InventoryService,
+  ) {}
 
   async create(
     cashierId: number,
     createOrderDto: CreateOrderDto,
+  ): Promise<Order> {
+    return this.createOrder(cashierId, createOrderDto, false);
+  }
+
+  async checkout(
+    cashierId: number,
+    createOrderDto: CreateOrderDto,
+  ): Promise<Order> {
+    return this.createOrder(cashierId, createOrderDto, true);
+  }
+
+  private async createOrder(
+    cashierId: number,
+    createOrderDto: CreateOrderDto,
+    completeImmediately: boolean,
   ): Promise<Order> {
     if (createOrderDto.items.length === 0) {
       throw new BadRequestException('Giỏ hàng không được để trống');
@@ -89,7 +108,9 @@ export class OrdersService {
         totalAmount,
         paymentMethod: createOrderDto.payment_method,
         orderType: createOrderDto.order_type,
-        status: OrderStatus.PENDING,
+        status: completeImmediately
+          ? OrderStatus.COMPLETED
+          : OrderStatus.PENDING,
       });
       const savedOrder = await orderRepository.save(order);
 
@@ -107,6 +128,17 @@ export class OrdersService {
       );
 
       savedOrder.items = savedItems;
+      if (completeImmediately) {
+        await this.inventoryService.deductForOrder(
+          manager,
+          savedOrder.id,
+          savedItems.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+          })),
+          cashierId,
+        );
+      }
       return savedOrder;
     });
   }
@@ -153,37 +185,67 @@ export class OrdersService {
   async updateStatus(
     id: number,
     updateOrderStatusDto: UpdateOrderStatusDto,
+    updatedById: number,
   ): Promise<Order> {
-    const repository = this.dataSource.getRepository(Order);
-    const order = await repository.findOne({ where: { id } });
-
-    if (!order) {
-      throw new NotFoundException(`Không tìm thấy đơn hàng với id ${id}`);
-    }
-
-    if (order.status !== OrderStatus.PENDING) {
-      throw new BadRequestException('Chỉ đơn hàng đang chờ mới được cập nhật');
-    }
-
-    order.status =
-      updateOrderStatusDto.status === UpdatableOrderStatus.COMPLETED
-        ? OrderStatus.COMPLETED
-        : OrderStatus.CANCELLED;
-    return repository.save(order);
-  }
-
-  async update(id: number, dto: UpdateOrderDto): Promise<Order> {
     return this.dataSource.transaction(async (manager) => {
-      const orderRepository = manager.getRepository(Order);
-      const itemRepository = manager.getRepository(OrderItem);
-      const order = await orderRepository.findOne({
-        where: { id },
-        relations: { items: true },
-      });
+      const repository = manager.getRepository(Order);
+      const order = await repository
+        .createQueryBuilder('order')
+        .where('order.id = :id', { id })
+        .setLock('pessimistic_write')
+        .getOne();
 
       if (!order) {
         throw new NotFoundException(`Không tìm thấy đơn hàng với id ${id}`);
       }
+
+      if (order.status !== OrderStatus.PENDING) {
+        throw new BadRequestException('Chỉ đơn hàng đang chờ mới được cập nhật');
+      }
+
+      if (
+        updateOrderStatusDto.status === UpdatableOrderStatus.COMPLETED
+      ) {
+        const items = await manager.getRepository(OrderItem).find({
+          where: { orderId: id },
+        });
+        await this.inventoryService.deductForOrder(
+          manager,
+          id,
+          items.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+          })),
+          updatedById,
+        );
+      }
+
+      order.status =
+        updateOrderStatusDto.status === UpdatableOrderStatus.COMPLETED
+          ? OrderStatus.COMPLETED
+          : OrderStatus.CANCELLED;
+      return repository.save(order);
+    });
+  }
+
+  async update(
+    id: number,
+    dto: UpdateOrderDto,
+    updatedById: number,
+  ): Promise<Order> {
+    return this.dataSource.transaction(async (manager) => {
+      const orderRepository = manager.getRepository(Order);
+      const itemRepository = manager.getRepository(OrderItem);
+      const order = await orderRepository
+        .createQueryBuilder('order')
+        .where('order.id = :id', { id })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!order) {
+        throw new NotFoundException(`Không tìm thấy đơn hàng với id ${id}`);
+      }
+      order.items = await itemRepository.find({ where: { orderId: id } });
 
       if (dto.order_type !== undefined) order.orderType = dto.order_type;
       if (dto.payment_method !== undefined) {
@@ -210,6 +272,17 @@ export class OrdersService {
           (total, { item, product }) => total + this.toCents(product.price) * item.quantity,
           0,
         );
+        if (order.status === OrderStatus.COMPLETED) {
+          await this.inventoryService.replaceOrderConsumption(
+            manager,
+            id,
+            resolvedItems.map(({ item, product }) => ({
+              productId: product.id,
+              quantity: item.quantity,
+            })),
+            updatedById,
+          );
+        }
         await itemRepository.delete({ orderId: id });
         order.items = await itemRepository.save(
           resolvedItems.map(({ item, product }) =>

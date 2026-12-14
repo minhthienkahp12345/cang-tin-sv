@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../services/api'
+import { api, getApiErrorMessage } from '../services/api'
 
 type Period = 'day' | 'week' | 'month'
 type Status = 'PENDING' | 'COMPLETED' | 'CANCELLED'
@@ -47,7 +47,7 @@ export default function AdminOrderHistoryPage() {
 
   const updateStatus = async (id: number, nextStatus: 'COMPLETED' | 'CANCELLED') => {
     try { await api.patch(`/orders/${id}/status`, { status: nextStatus }); await loadOrders() }
-    catch { setError('Không thể cập nhật trạng thái đơn hàng.') }
+    catch (requestError) { setError(getApiErrorMessage(requestError, 'Không thể cập nhật trạng thái đơn hàng.')) }
   }
 
   const openEdit = (order: Order) => {
@@ -72,7 +72,7 @@ export default function AdminOrderHistoryPage() {
       })
       setEditingOrder(null)
       await loadOrders()
-    } catch { setError('Không thể sửa đơn hàng.') }
+    } catch (requestError) { setError(getApiErrorMessage(requestError, 'Không thể sửa đơn hàng.')) }
     finally { setSaving(false) }
   }
 

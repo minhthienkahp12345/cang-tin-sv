@@ -1,4 +1,10 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Query,
+  StreamableFile,
+  UseGuards,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -19,6 +25,22 @@ export class ReportsController {
       query.date,
       query.start_date,
       query.end_date,
+      query.payment_method,
     );
+  }
+
+  @Get('orders/export')
+  async exportOrders(@Query() query: ReportPeriodDto): Promise<StreamableFile> {
+    const workbook = await this.reportsService.exportOrders(
+      query.period,
+      query.date,
+      query.start_date,
+      query.end_date,
+      query.payment_method,
+    );
+    return new StreamableFile(workbook, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="orders-${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    });
   }
 }

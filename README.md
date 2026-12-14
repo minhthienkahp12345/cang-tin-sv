@@ -21,10 +21,13 @@ git clone https://github.com/minhthienkahp12345/cang-tin-sv.git
 cd cang-tin-sv
 mysql -u root -p -e "CREATE DATABASE canteen_db"
 cmd /c "mysql -u root -p canteen_db < database\canteen_db_backup.sql"
+cmd /c "mysql -u root -p canteen_db < database\add_inventory.sql"
 ```
 
 File [database/canteen_db_backup.sql](./database/canteen_db_backup.sql) chứa schema,
 danh mục, sản phẩm, tài khoản và một số đơn hàng mẫu.
+File [database/add_inventory.sql](./database/add_inventory.sql) bổ sung schema kho,
+cần chạy sau khi khôi phục database.
 
 ## Chạy backend
 
@@ -67,8 +70,11 @@ Frontend chạy tại `http://localhost:5174`. Địa chỉ backend có thể đ
 - Bán hàng tại quầy và thanh toán tiền mặt/chuyển khoản.
 - Mã đơn hàng tự tăng theo ngày.
 - Quản lý sản phẩm, danh mục và người dùng.
+- Quản lý tồn kho nguyên liệu, định lượng nguyên liệu theo món và tự trừ kho khi bán.
+- Theo dõi lịch sử nhập/xuất và xuất tồn kho cùng lịch sử ra file Excel.
 - Lịch sử đơn hàng và cập nhật trạng thái.
 - Báo cáo doanh thu tổng, tiền mặt và chuyển khoản.
+- Lọc báo cáo theo phương thức thanh toán và xuất danh sách đơn hàng Excel.
 - Upload ảnh sản phẩm.
 
 ## Kiểm tra
@@ -84,3 +90,6 @@ npm run build
 
 CI tự động chạy khi push hoặc tạo pull request vào `main`, `master` hoặc
 `develop`.
+
+Chỉ các món đã khai báo định lượng nguyên liệu mới tự trừ tồn kho khi thanh toán.
+File Excel có hai trang tính: tồn kho và toàn bộ lịch sử nhập/xuất.

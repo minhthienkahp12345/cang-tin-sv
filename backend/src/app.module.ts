@@ -10,10 +10,14 @@ import { OrderItem } from './entities/order-item.entity';
 import { Order } from './entities/order.entity';
 import { Product } from './entities/product.entity';
 import { User } from './entities/user.entity';
+import { Ingredient } from './entities/ingredient.entity';
+import { InventoryMovement } from './entities/inventory-movement.entity';
+import { ProductIngredient } from './entities/product-ingredient.entity';
 import { ProductsModule } from './products/products.module';
 import { OrdersModule } from './orders/orders.module';
 import { ReportsModule } from './reports/reports.module';
 import { UsersModule } from './users/users.module';
+import { InventoryModule } from './inventory/inventory.module';
 
 @Module({
   imports: [
@@ -27,7 +31,16 @@ import { UsersModule } from './users/users.module';
         username: configService.get<string>('DB_USERNAME', 'root'),
         password: configService.get<string>('DB_PASSWORD', '123456'),
         database: configService.get<string>('DB_NAME', 'canteen_db'),
-        entities: [User, Category, Product, Order, OrderItem],
+        entities: [
+          User,
+          Category,
+          Product,
+          Order,
+          OrderItem,
+          Ingredient,
+          ProductIngredient,
+          InventoryMovement,
+        ],
         synchronize: false,
       }),
     }),
@@ -37,6 +50,7 @@ import { UsersModule } from './users/users.module';
     OrdersModule,
     ReportsModule,
     UsersModule,
+    InventoryModule,
   ],
   controllers: [AppController],
   providers: [AppService],

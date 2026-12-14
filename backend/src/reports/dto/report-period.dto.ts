@@ -1,5 +1,11 @@
 import { IsEnum, IsOptional, Matches } from 'class-validator';
 
+export enum ReportPaymentFilter {
+  ALL = 'ALL',
+  CASH = 'CASH',
+  TRANSFER = 'TRANSFER',
+}
+
 export enum ReportPeriod {
   DAY = 'day',
   WEEK = 'week',
@@ -28,4 +34,8 @@ export class ReportPeriodDto {
     message: 'end_date phải có định dạng YYYY-MM-DD',
   })
   end_date?: string;
+
+  @IsOptional()
+  @IsEnum(ReportPaymentFilter)
+  payment_method: ReportPaymentFilter = ReportPaymentFilter.ALL;
 }

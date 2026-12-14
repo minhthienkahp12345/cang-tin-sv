@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, jest } from '@jest/globals';
 import { DataSource } from 'typeorm';
+import type { InventoryService } from '../inventory/inventory.service';
+import { CreateOrderDto } from './dto/create-order.dto';
 
 jest.unstable_mockModule('../entities/order.entity', () => ({
   Order: class Order {},
@@ -43,7 +45,11 @@ describe('OrdersService nghiệp vụ thanh toán', () => {
     const dataSource = {
       transaction: jest.fn(),
     } as unknown as DataSource;
-    const service = new OrdersService(dataSource);
+    const inventoryService = {
+      deductForOrder: jest.fn(),
+      replaceOrderConsumption: jest.fn(),
+    } as unknown as InventoryService;
+    const service = new OrdersService(dataSource, inventoryService);
     const order = {
       order_type: 'EAT_IN',
       payment_method: 'CASH',
@@ -83,7 +89,10 @@ describe('OrdersService nghiệp vụ thanh toán', () => {
     };
     const itemRepository = {
       create: jest.fn((value: object) => value),
-      save: jest.fn().mockResolvedValue([]),
+      save: jest.fn().mockResolvedValue([
+        { productId: 1, quantity: 2 },
+        { productId: 2, quantity: 1 },
+      ]),
     };
     const manager = {
       getRepository: jest.fn((entity: unknown) => {
@@ -98,19 +107,44 @@ describe('OrdersService nghiệp vụ thanh toán', () => {
         callback(manager),
       ),
     } as unknown as DataSource;
-    const service = new OrdersService(dataSource);
+    const inventoryService = {
+      deductForOrder: jest.fn(),
+      replaceOrderConsumption: jest.fn(),
+    } as unknown as InventoryService;
+    const service = new OrdersService(dataSource, inventoryService);
 
-    await service.create(1, {
+    const createOrderDto: CreateOrderDto = {
       order_type: 'EAT_IN',
       payment_method: 'CASH',
       items: [
         { product_id: 1, quantity: 2 },
         { product_id: 2, quantity: 1 },
       ],
-    });
+    };
+    await service.create(1, createOrderDto);
 
     expect(orderRepository.create).toHaveBeenCalledWith(
-      expect.objectContaining({ orderNumber: 4, totalAmount: '42.50' }),
+      expect.objectContaining({
+        orderNumber: 4,
+        totalAmount: '42.50',
+        status: 'PENDING',
+      }),
+    );
+    expect(inventoryService.deductForOrder).not.toHaveBeenCalled();
+
+    await service.checkout(1, createOrderDto);
+
+    expect(orderRepository.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'COMPLETED' }),
+    );
+    expect(inventoryService.deductForOrder).toHaveBeenCalledWith(
+      manager,
+      savedOrder.id,
+      [
+        { productId: 1, quantity: 2 },
+        { productId: 2, quantity: 1 },
+      ],
+      1,
     );
   });
 });

@@ -38,6 +38,14 @@ export class OrdersController {
     return this.ordersService.create(request.user.id, createOrderDto);
   }
 
+  @Post('checkout')
+  checkout(
+    @Req() request: AuthenticatedRequest,
+    @Body() createOrderDto: CreateOrderDto,
+  ) {
+    return this.ordersService.checkout(request.user.id, createOrderDto);
+  }
+
   @Get('today')
   findToday() {
     return this.ordersService.findToday();
@@ -52,8 +60,13 @@ export class OrdersController {
   updateStatus(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateOrderStatusDto: UpdateOrderStatusDto,
+    @Req() request: AuthenticatedRequest,
   ) {
-    return this.ordersService.updateStatus(id, updateOrderStatusDto);
+    return this.ordersService.updateStatus(
+      id,
+      updateOrderStatusDto,
+      request.user.id,
+    );
   }
 
   @Put(':id')
@@ -62,7 +75,8 @@ export class OrdersController {
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateOrderDto,
+    @Req() request: AuthenticatedRequest,
   ) {
-    return this.ordersService.update(id, dto);
+    return this.ordersService.update(id, dto, request.user.id);
   }
 }
